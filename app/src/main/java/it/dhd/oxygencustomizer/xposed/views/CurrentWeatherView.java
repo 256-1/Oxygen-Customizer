@@ -75,11 +75,15 @@ public class CurrentWeatherView extends LinearLayout implements OmniJawsClient.O
     public static ArrayList<Object[]> instances = new ArrayList<>();
     private int mWeatherHorPadding = 0, mWeatherVerPadding = 0;
     private final Context mContext;
+    private final String mName;
     private Context appContext;
+    private boolean mThemeListenerRegistered = false;
+    private final ThemeEnabler.OnThemeChangedListener mThemeListener = this::reloadWeatherBg;
 
     public CurrentWeatherView(Context context, String name) {
         super(context);
-        instances.add(new Object[]{this, name});
+        mName = name;
+        registerInInstances();
 
         this.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -95,7 +99,34 @@ public class CurrentWeatherView extends LinearLayout implements OmniJawsClient.O
 
         inflateView();
 
-        ThemeEnabler.registerThemeChangedListener(this::reloadWeatherBg);
+        registerThemeListener();
+    }
+
+    private void registerInInstances() {
+        synchronized (instances) {
+            for (Object[] entry : instances) {
+                if (entry[0] == this) return;
+            }
+            instances.add(new Object[]{this, mName});
+        }
+    }
+
+    private void unregisterFromInstances() {
+        synchronized (instances) {
+            instances.removeIf(entry -> entry[0] == this);
+        }
+    }
+
+    private void registerThemeListener() {
+        if (mThemeListenerRegistered) return;
+        mThemeListenerRegistered = true;
+        ThemeEnabler.registerThemeChangedListener(mThemeListener);
+    }
+
+    private void unregisterThemeListener() {
+        if (!mThemeListenerRegistered) return;
+        mThemeListenerRegistered = false;
+        ThemeEnabler.unRegisterThemeChangedListener(mThemeListener);
     }
 
     @SuppressLint("DiscouragedApi")
@@ -138,12 +169,16 @@ public class CurrentWeatherView extends LinearLayout implements OmniJawsClient.O
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
+        registerInInstances();
+        registerThemeListener();
         enableUpdates();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        unregisterThemeListener();
+        unregisterFromInstances();
         disableUpdates();
     }
 

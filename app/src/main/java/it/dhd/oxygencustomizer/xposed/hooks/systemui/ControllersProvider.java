@@ -77,103 +77,137 @@ public class ControllersProvider extends XposedMods {
         instance = this;
     }
 
+    private static <T> void addListener(ArrayList<T> listeners, T callback) {
+        if (listeners == null || callback == null) return;
+        synchronized (listeners) {
+            if (!listeners.contains(callback)) {
+                listeners.add(callback);
+            }
+        }
+    }
+
+    private static <T> void removeListener(ArrayList<T> listeners, T callback) {
+        if (listeners == null || callback == null) return;
+        synchronized (listeners) {
+            listeners.remove(callback);
+        }
+    }
+
     public static void registerMobileDataCallback(ControllersProvider.OnMobileDataChanged callback) {
-        instance.mMobileDataChangedListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mMobileDataChangedListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterMobileDataCallback(ControllersProvider.OnMobileDataChanged callback) {
-        instance.mMobileDataChangedListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mMobileDataChangedListeners, callback);
     }
 
     public static void registerWifiCallback(ControllersProvider.OnWifiChanged callback) {
-        instance.mWifiChangedListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mWifiChangedListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterWifiCallback(ControllersProvider.OnWifiChanged callback) {
-        instance.mWifiChangedListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mWifiChangedListeners, callback);
     }
 
     public static void registerBluetoothCallback(ControllersProvider.OnBluetoothChanged callback) {
-        instance.mBluetoothChangedListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mBluetoothChangedListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterBluetoothCallback(ControllersProvider.OnBluetoothChanged callback) {
-        instance.mBluetoothChangedListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mBluetoothChangedListeners, callback);
     }
 
     public static void registerTorchModeCallback(ControllersProvider.OnTorchModeChanged callback) {
-        instance.mTorchModeChangedListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mTorchModeChangedListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterTorchModeCallback(ControllersProvider.OnTorchModeChanged callback) {
-        instance.mTorchModeChangedListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mTorchModeChangedListeners, callback);
     }
 
     public static void registerHotspotCallback(ControllersProvider.OnHotspotChanged callback) {
-        instance.mHotspotChangedListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mHotspotChangedListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterHotspotCallback(ControllersProvider.OnHotspotChanged callback) {
-        instance.mHotspotChangedListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mHotspotChangedListeners, callback);
     }
 
     public static void registerDozingCallback(ControllersProvider.OnDozingChanged callback) {
-        instance.mDozingChangedListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mDozingChangedListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterDozingCallback(ControllersProvider.OnDozingChanged callback) {
-        instance.mDozingChangedListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mDozingChangedListeners, callback);
     }
 
     public static void registerKeyguardShowingCallback(OnKeyguardShowing callback) {
-        instance.mKeyguardShowingListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mKeyguardShowingListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterKeyguardShowingCallback(ControllersProvider.OnKeyguardShowing callback) {
-        instance.mKeyguardShowingListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mKeyguardShowingListeners, callback);
     }
 
     public static void registerStatusBarStateChangedCallback(OnStatusBarStateChanged callback) {
-        instance.mStatusBarStateListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mStatusBarStateListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterStatusBarStateChangedCallback(OnStatusBarStateChanged callback) {
-        instance.mStatusBarStateListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mStatusBarStateListeners, callback);
     }
 
     public static void registerExpandedQsFractionChangeCallback(ExpandedQsFractionChangeListener callback) {
-        instance.mExpandedQsFractionChangeListeners.add(callback);
+        if (instance == null) return;
+        addListener(instance.mExpandedQsFractionChangeListeners, callback);
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterExpandedQsFractionChangeCallback(ExpandedQsFractionChangeListener callback) {
-        instance.mExpandedQsFractionChangeListeners.remove(callback);
+        if (instance == null) return;
+        removeListener(instance.mExpandedQsFractionChangeListeners, callback);
     }
 
     public static Object getBluetoothController() {

@@ -42,6 +42,8 @@ public class AlbumArtLockscreen extends XposedMods {
     private ImageView albumArtView;
     private Object mScrimController;
     private boolean shouldShowArt = false;
+    private Bitmap mLastSourceArt = null;
+    private int mLastAppliedFilter = -1;
 
     public AlbumArtLockscreen(Context context) {
         super(context);
@@ -144,16 +146,23 @@ public class AlbumArtLockscreen extends XposedMods {
                 (state == PlaybackState.STATE_PLAYING ||
                         state == PlaybackState.STATE_BUFFERING) && getArt() != null);
         if (showAlbumArt && canShowArt) {
-            Bitmap oldArt = mArt;
-            mArt = getArtFilter(getArt());
-            Drawable[] layers = new Drawable[]{
-                    new BitmapDrawable(mContext.getResources(), oldArt),
-                    new BitmapDrawable(mContext.getResources(), mArt)};
-            TransitionDrawable transitionDrawable = new TransitionDrawable(layers);
-            albumArtView.setImageDrawable(transitionDrawable);
-            transitionDrawable.startTransition(250);
+            Bitmap sourceArt = getArt();
+            if (sourceArt != mLastSourceArt || albumArtFilter != mLastAppliedFilter) {
+                Bitmap oldArt = mArt;
+                mArt = getArtFilter(sourceArt);
+                mLastSourceArt = sourceArt;
+                mLastAppliedFilter = albumArtFilter;
+                Drawable[] layers = new Drawable[]{
+                        new BitmapDrawable(mContext.getResources(), oldArt),
+                        new BitmapDrawable(mContext.getResources(), mArt)};
+                TransitionDrawable transitionDrawable = new TransitionDrawable(layers);
+                albumArtView.setImageDrawable(transitionDrawable);
+                transitionDrawable.startTransition(250);
+            }
         } else {
             albumArtView.setImageBitmap(null);
+            mLastSourceArt = null;
+            mLastAppliedFilter = -1;
         }
         updateAlbumArt();
     }

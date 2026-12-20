@@ -16,7 +16,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.RemoteException;
 
 import java.util.ArrayList;
@@ -25,6 +27,10 @@ import java.util.LinkedList;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
@@ -43,7 +49,17 @@ public class XPLauncher implements ServiceConnection {
     public Context mContext = null;
 
     private static IRootProviderProxy rootProxyIPC;
+    private static final int MAX_PROXY_QUEUE_SIZE = 64;
     private static final Queue<ProxyRunnable> proxyQueue = new LinkedList<>();
+    private static final AtomicBoolean prefsRetryScheduled = new AtomicBoolean(false);
+    private static final AtomicBoolean prefsLoaded = new AtomicBoolean(false);
+    private static final AtomicBoolean rootConnectScheduled = new AtomicBoolean(false);
+    private static final ScheduledExecutorService PREF_RETRY_EXECUTOR = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "OxygenCustomizer-PrefsRetry");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final long MAX_PREFS_RETRY_DELAY_SECONDS = 60L;
     @SuppressLint("StaticFieldLeak")
     static XPLauncher instance;
 
@@ -82,7 +98,7 @@ public class XPLauncher implements ServiceConnection {
 
                             XPrefs.init(mContext);
                         }
-                        CompletableFuture.runAsync(() -> waitForXprefsLoad(lpparam));
+                        CompletableFuture.runAsync(() -> loadWhenPrefsReady(lpparam));
                     } catch (Throwable t) {
                         log("[ Oxygen Customizer - XPLauncher ] fault in PhoneWindowManager: " + t);
                     }
@@ -104,7 +120,7 @@ public class XPLauncher implements ServiceConnection {
 
                             XPrefs.init(mContext);
 
-                            waitForXprefsLoad(lpparam);
+                            loadWhenPrefsReady(lpparam);
                         }
                     } catch (Throwable t) {
                         // Context is null
@@ -149,42 +165,100 @@ public class XPLauncher implements ServiceConnection {
         }
     }
 
-    private void waitForXprefsLoad(XC_LoadPackage.LoadPackageParam lpparam) {
-        while (true) {
-            try {
-                Xprefs.getBoolean("LoadTestBooleanValue", false);
-                break;
-            } catch (Throwable ignored) {
-                try {
-                    //noinspection BusyWait
-                    Thread.sleep(1000);
-                } catch (Throwable ignored1) {}
-            }
+    private static boolean arePrefsReady() {
+        if (XPrefs.Xprefs == null) return false;
+        try {
+            Xprefs.getBoolean("LoadTestBooleanValue", false);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
+    }
 
-        log("Oxygen Customizer Version: " + BuildConfig.VERSION_NAME + " package: " + lpparam.packageName + " loaded");
+    private void loadWhenPrefsReady(XC_LoadPackage.LoadPackageParam lpparam) {
+        if (arePrefsReady()) {
+            finishLoading(lpparam);
+            return;
+        }
+        log("Oxygen Customizer: preferences provider unavailable for " + lpparam.packageName
+                + ", retrying in background with backoff");
+        schedulePrefsRetry(lpparam, 1);
+    }
 
-        onXPrefsReady(lpparam);
+    private void schedulePrefsRetry(XC_LoadPackage.LoadPackageParam lpparam, int attempt) {
+        if (!prefsRetryScheduled.compareAndSet(false, true)) return;
+        int exponent = Math.min(Math.max(attempt - 1, 0), 6);
+        long delaySeconds = Math.min(MAX_PREFS_RETRY_DELAY_SECONDS, 1L << exponent);
+        PREF_RETRY_EXECUTOR.schedule(() -> {
+            prefsRetryScheduled.set(false);
+            if (arePrefsReady()) {
+                log("Oxygen Customizer: preferences provider available again after attempt " + attempt);
+                finishLoading(lpparam);
+                return;
+            }
+            int nextAttempt = attempt + 1;
+            if (attempt < 4 || attempt % 10 == 0) {
+                log("Oxygen Customizer: preferences provider still unavailable (attempt " + attempt
+                        + "), next retry in background");
+            }
+            schedulePrefsRetry(lpparam, nextAttempt);
+        }, delaySeconds, TimeUnit.SECONDS);
+    }
+
+    private void finishLoading(XC_LoadPackage.LoadPackageParam lpparam) {
+        if (!prefsLoaded.compareAndSet(false, true)) return;
+        Runnable load = () -> {
+            try {
+                log("Oxygen Customizer Version: " + BuildConfig.VERSION_NAME + " package: " + lpparam.packageName + " loaded");
+                onXPrefsReady(lpparam);
+            } catch (Throwable t) {
+                log("Oxygen Customizer: failed to finish loading for " + lpparam.packageName);
+                log(t);
+            }
+        };
+        boolean isFramework = Constants.Packages.FRAMEWORK.equals(lpparam.packageName);
+        if (!isFramework && Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(load);
+        } else {
+            load.run();
+        }
     }
 
     private void forceConnectRootService() {
+        if (instance == null || instance.mContext == null) return;
+        if (!rootConnectScheduled.compareAndSet(false, true)) return;
         new Thread(() -> {
-            while (SystemUtils.UserManager() == null
-                    || !SystemUtils.UserManager().isUserUnlocked()) //device is still CE encrypted
-            {
-                sleep(2000);
-            }
-            sleep(5000); //wait for the unlocked account to settle down a bit
+            try {
+                while (SystemUtils.UserManager() == null
+                        || !SystemUtils.UserManager().isUserUnlocked()) //device is still CE encrypted
+                {
+                    if (rootProxyIPC != null) return;
+                    sleep(2000);
+                }
+                sleep(5000); //wait for the unlocked account to settle down a bit
 
-            while (rootProxyIPC == null) {
-                connectRootService();
-                sleep(5000);
+                while (rootProxyIPC == null && instance != null && instance.mContext != null) {
+                    connectRootService();
+                    sleep(5000);
+                }
+            } catch (Throwable t) {
+                log(t);
+            } finally {
+                rootConnectScheduled.set(false);
+                if (rootProxyIPC == null && instance != null && instance.mContext != null) {
+                    PREF_RETRY_EXECUTOR.schedule(() -> {
+                        if (instance != null && rootProxyIPC == null) {
+                            instance.forceConnectRootService();
+                        }
+                    }, 5, TimeUnit.SECONDS);
+                }
             }
-        }).start();
+        }, "OxygenCustomizer-RootConnect").start();
     }
 
     private void connectRootService() {
         try {
+            if (mContext == null) return;
             Intent intent = new Intent();
             intent.setComponent(new ComponentName(APPLICATION_ID, APPLICATION_ID + ".services.RootProviderProxy"));
             mContext.bindService(intent, instance, Context.BIND_AUTO_CREATE | Context.BIND_ADJUST_WITH_ACTIVITY);
@@ -213,15 +287,29 @@ public class XPLauncher implements ServiceConnection {
         forceConnectRootService();
     }
 
+    public static boolean isRootProxyConnected() {
+        return rootProxyIPC != null;
+    }
+
     public static void enqueueProxyCommand(ProxyRunnable runnable) {
+        if (runnable == null) return;
         if (rootProxyIPC != null) {
             try {
                 runnable.run(rootProxyIPC);
-            } catch (RemoteException ignored) {}
-        } else {
-            synchronized (proxyQueue) {
-                proxyQueue.add(runnable);
+                return;
+            } catch (RemoteException e) {
+                rootProxyIPC = null;
+            } catch (Throwable ignored) {
+                return;
             }
+        }
+        synchronized (proxyQueue) {
+            if (proxyQueue.size() >= MAX_PROXY_QUEUE_SIZE) {
+                proxyQueue.poll();
+            }
+            proxyQueue.add(runnable);
+        }
+        if (instance != null) {
             instance.forceConnectRootService();
         }
     }

@@ -78,6 +78,8 @@ public class DeviceWidgetView extends FrameLayout {
     }
 
     private boolean batteryRegistered = false;
+    private boolean mThemeListenerRegistered = false;
+    private final ThemeEnabler.OnThemeChangedListener mThemeListener = this::reloadColors;
     private final BroadcastReceiver mBatteryReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -103,11 +105,21 @@ public class DeviceWidgetView extends FrameLayout {
         } catch (PackageManager.NameNotFoundException ignored) {
         }
 
-        if (!mSettingsInterface) {
-            ThemeEnabler.registerThemeChangedListener(this::reloadColors);
-        }
+        registerThemeListener();
 
         inflateView();
+    }
+
+    private void registerThemeListener() {
+        if (mSettingsInterface || mThemeListenerRegistered) return;
+        mThemeListenerRegistered = true;
+        ThemeEnabler.registerThemeChangedListener(mThemeListener);
+    }
+
+    private void unregisterThemeListener() {
+        if (!mThemeListenerRegistered) return;
+        mThemeListenerRegistered = false;
+        ThemeEnabler.unRegisterThemeChangedListener(mThemeListener);
     }
 
     public DeviceWidgetView(Context context) {
@@ -333,6 +345,7 @@ public class DeviceWidgetView extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        registerThemeListener();
         try {
             if (!batteryRegistered)
                 mContext.registerReceiver(mBatteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -343,6 +356,7 @@ public class DeviceWidgetView extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        unregisterThemeListener();
         try {
             if (batteryRegistered) mContext.unregisterReceiver(mBatteryReceiver);
         } catch (Exception ignored) {

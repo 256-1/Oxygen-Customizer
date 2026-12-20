@@ -26,14 +26,22 @@ public class MediaPlayerObserver extends XposedMods {
     }
 
     public static void registerMediaData(OnBindMediaData callback) {
-        instance.mMediaDataListeners.add(callback);
+        if (instance == null || callback == null) return;
+        synchronized (instance.mMediaDataListeners) {
+            if (!instance.mMediaDataListeners.contains(callback)) {
+                instance.mMediaDataListeners.add(callback);
+            }
+        }
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterregisterMediaData(OnBindMediaData callback) {
-        instance.mMediaDataListeners.remove(callback);
+        if (instance == null || callback == null) return;
+        synchronized (instance.mMediaDataListeners) {
+            instance.mMediaDataListeners.remove(callback);
+        }
     }
 
     @Override
@@ -81,14 +89,28 @@ public class MediaPlayerObserver extends XposedMods {
     }
 
     private void bindMediaData(Object mediaData) {
-        for (OnBindMediaData listener : mMediaDataListeners) {
-            listener.onBindMediaData(mediaData);
+        OnBindMediaData[] snapshot;
+        synchronized (mMediaDataListeners) {
+            snapshot = mMediaDataListeners.toArray(new OnBindMediaData[0]);
+        }
+        for (OnBindMediaData listener : snapshot) {
+            try {
+                listener.onBindMediaData(mediaData);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     private void unBindMediaData() {
-        for (OnBindMediaData listener : mMediaDataListeners) {
-            listener.onUnBindMediaData();
+        OnBindMediaData[] snapshot;
+        synchronized (mMediaDataListeners) {
+            snapshot = mMediaDataListeners.toArray(new OnBindMediaData[0]);
+        }
+        for (OnBindMediaData listener : snapshot) {
+            try {
+                listener.onUnBindMediaData();
+            } catch (Throwable ignored) {
+            }
         }
     }
 

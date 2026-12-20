@@ -177,14 +177,20 @@ public class LockscreenWidgetsView extends LinearLayout implements OmniJawsClien
     private final MediaController.Callback mMediaCallback = new MediaController.Callback() {
         @Override
         public void onPlaybackStateChanged(PlaybackState state) {
-            updateMediaController();
+            try {
+                updateMediaController();
+            } catch (Throwable ignored) {
+            }
         }
 
         @Override
         public void onMetadataChanged(MediaMetadata metadata) {
-            super.onMetadataChanged(metadata);
-            mMediaMetadata = metadata;
-            updateMediaController();
+            try {
+                super.onMetadataChanged(metadata);
+                mMediaMetadata = metadata;
+                updateMediaController();
+            } catch (Throwable ignored) {
+            }
         }
     };
 
@@ -230,7 +236,9 @@ public class LockscreenWidgetsView extends LinearLayout implements OmniJawsClien
             @Override
             public void run() {
                 updateMediaController();
-                mHandler.postDelayed(this, 1000);
+                if (isAttachedToWindow()) {
+                    mHandler.postDelayed(this, 1000);
+                }
             }
         };
         updateMediaController();
@@ -569,44 +577,101 @@ public class LockscreenWidgetsView extends LinearLayout implements OmniJawsClien
     }
 
     private boolean isMediaControllerAvailable() {
-        final MediaController mediaController = getActiveLocalMediaController();
-        return mediaController != null && !TextUtils.isEmpty(mediaController.getPackageName());
+        try {
+            final MediaController mediaController = getActiveLocalMediaController();
+            if (mediaController == null) return false;
+            String packageName = safeGetPackageName(mediaController);
+            return !TextUtils.isEmpty(packageName);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean isMediaControllerAlive(MediaController controller) {
+        if (controller == null) return false;
+        final android.media.session.MediaSession.Token token;
+        try {
+            token = controller.getSessionToken();
+        } catch (Throwable ignored) {
+            return false;
+        }
+        if (token == null) return false;
+        try {
+            Object binderObj = de.robv.android.xposed.XposedHelpers.callMethod(token, "getBinder");
+            if (!(binderObj instanceof android.os.IBinder)) return true;
+            android.os.IBinder binder = (android.os.IBinder) binderObj;
+            return binder.isBinderAlive() && binder.pingBinder();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private String safeGetPackageName(MediaController controller) {
+        if (controller == null) return null;
+        try {
+            return controller.getPackageName();
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private MediaController getActiveLocalMediaController() {
-        MediaSessionManager mediaSessionManager =
-                mContext.getSystemService(MediaSessionManager.class);
         MediaController localController = null;
-        final List<String> remoteMediaSessionLists = new ArrayList<>();
-        for (MediaController controller : mediaSessionManager.getActiveSessions(null)) {
-            final MediaController.PlaybackInfo pi = controller.getPlaybackInfo();
-            if (pi == null) {
-                continue;
-            }
-            final PlaybackState playbackState = controller.getPlaybackState();
-            if (playbackState == null) {
-                continue;
-            }
-            if (playbackState.getState() != PlaybackState.STATE_PLAYING) {
-                continue;
-            }
-            if (pi.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
-                if (localController != null
-                        && TextUtils.equals(
-                        localController.getPackageName(), controller.getPackageName())) {
-                    localController = null;
+        try {
+            MediaSessionManager mediaSessionManager =
+                    mContext.getSystemService(MediaSessionManager.class);
+            if (mediaSessionManager == null) return null;
+            List<MediaController> activeSessions = mediaSessionManager.getActiveSessions(null);
+            if (activeSessions == null) return null;
+            final List<String> remoteMediaSessionLists = new ArrayList<>();
+            for (MediaController controller : activeSessions) {
+                if (controller == null || !isMediaControllerAlive(controller)) {
+                    continue;
                 }
-                if (!remoteMediaSessionLists.contains(controller.getPackageName())) {
-                    remoteMediaSessionLists.add(controller.getPackageName());
+                final MediaController.PlaybackInfo pi;
+                try {
+                    pi = controller.getPlaybackInfo();
+                } catch (Throwable ignored) {
+                    continue;
                 }
-                continue;
-            }
-            if (pi.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL) {
-                if (localController == null
-                        && !remoteMediaSessionLists.contains(controller.getPackageName())) {
-                    localController = controller;
+                if (pi == null) {
+                    continue;
+                }
+                final PlaybackState playbackState;
+                try {
+                    playbackState = controller.getPlaybackState();
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (playbackState == null) {
+                    continue;
+                }
+                if (playbackState.getState() != PlaybackState.STATE_PLAYING) {
+                    continue;
+                }
+                String packageName = safeGetPackageName(controller);
+                if (TextUtils.isEmpty(packageName)) {
+                    continue;
+                }
+                if (pi.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
+                    if (localController != null
+                            && TextUtils.equals(safeGetPackageName(localController), packageName)) {
+                        localController = null;
+                    }
+                    if (!remoteMediaSessionLists.contains(packageName)) {
+                        remoteMediaSessionLists.add(packageName);
+                    }
+                    continue;
+                }
+                if (pi.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL) {
+                    if (localController == null
+                            && !remoteMediaSessionLists.contains(packageName)) {
+                        localController = controller;
+                    }
                 }
             }
+        } catch (Throwable ignored) {
+            return null;
         }
         return localController;
     }
@@ -618,19 +683,39 @@ public class LockscreenWidgetsView extends LinearLayout implements OmniJawsClien
         return mMainWidgetsList.contains(widget) || mSecondaryWidgetsList.contains(widget);
     }
 
+    private void unregisterMediaController() {
+        if (mController != null) {
+            try {
+                mController.unregisterCallback(mMediaCallback);
+            } catch (Throwable ignored) {
+            }
+            mController = null;
+        }
+    }
+
     private void updateMediaController() {
         if (!isWidgetEnabled("media")) return;
-        MediaController localController = getActiveLocalMediaController();
-        if (localController != null && !sameSessions(mController, localController)) {
-            if (mController != null) {
-                mController.unregisterCallback(mMediaCallback);
-                mController = null;
+        try {
+            MediaController localController = getActiveLocalMediaController();
+            if (localController != null && !sameSessions(mController, localController)) {
+                unregisterMediaController();
+                mController = localController;
+                if (isMediaControllerAlive(mController)) {
+                    mController.registerCallback(mMediaCallback);
+                } else {
+                    mController = null;
+                }
+            } else if (localController == null && mController != null) {
+                unregisterMediaController();
             }
-            mController = localController;
-            mController.registerCallback(mMediaCallback);
+            if (mController != null && isMediaControllerAlive(mController)) {
+                mMediaMetadata = mController.getMetadata();
+            } else {
+                mMediaMetadata = null;
+            }
+            updateMediaState();
+        } catch (Throwable ignored) {
         }
-        mMediaMetadata = isMediaControllerAvailable() ? mController.getMetadata() : null;
-        updateMediaState();
     }
 
     @Override
@@ -680,6 +765,10 @@ public class LockscreenWidgetsView extends LinearLayout implements OmniJawsClien
         if (isWidgetEnabled("weather")) {
             disableWeatherUpdates();
         }
+        if (mHandler != null && mMediaUpdater != null) {
+            mHandler.removeCallbacks(mMediaUpdater);
+        }
+        unregisterMediaController();
     }
 
     @Override
@@ -1554,9 +1643,12 @@ public class LockscreenWidgetsView extends LinearLayout implements OmniJawsClien
 
     private int getMediaControllerPlaybackState(MediaController controller) {
         if (controller != null) {
-            final PlaybackState playbackState = controller.getPlaybackState();
-            if (playbackState != null) {
-                return playbackState.getState();
+            try {
+                final PlaybackState playbackState = controller.getPlaybackState();
+                if (playbackState != null) {
+                    return playbackState.getState();
+                }
+            } catch (Throwable ignored) {
             }
         }
         return PlaybackState.STATE_NONE;

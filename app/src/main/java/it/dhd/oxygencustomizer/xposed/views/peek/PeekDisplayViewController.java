@@ -99,6 +99,8 @@ public class PeekDisplayViewController {
         }
     };
 
+    private final ThemeEnabler.OnThemeChangedListener mThemeChangedListener = this::updatePeekDisplayState;
+
     public void setPeekDisplayView(PeekDisplayView view) {
         registerCallbacks();
         mPeekView = view;
@@ -110,7 +112,7 @@ public class PeekDisplayViewController {
         if (mIsCallbacksRegistered) return;
 
         ControllersProvider.registerDozingCallback(onDozingChanged);
-        ThemeEnabler.registerThemeChangedListener(this::updatePeekDisplayState);
+        ThemeEnabler.registerThemeChangedListener(mThemeChangedListener);
         updatePeekDisplayState();
 
         mIsCallbacksRegistered = true;
@@ -125,6 +127,7 @@ public class PeekDisplayViewController {
         if (!mIsCallbacksRegistered) return;
 
         ControllersProvider.unRegisterDozingCallback(onDozingChanged);
+        ThemeEnabler.unRegisterThemeChangedListener(mThemeChangedListener);
 
         mIsCallbacksRegistered = false;
     }

@@ -102,52 +102,103 @@ public class SystemNotificationListener extends XposedMods {
     }
 
     public static void addNotificationCallback(NotificationCallback callback) {
-        instance.mNotificationCallbacks.add(callback);
+        if (instance == null || callback == null) return;
+        synchronized (instance.mNotificationCallbacks) {
+            if (!instance.mNotificationCallbacks.contains(callback)) {
+                instance.mNotificationCallbacks.add(callback);
+            }
+        }
     }
 
     public static void removeNotificationCallback(NotificationCallback callback) {
-        instance.mNotificationCallbacks.remove(callback);
+        if (instance == null || callback == null) return;
+        synchronized (instance.mNotificationCallbacks) {
+            instance.mNotificationCallbacks.remove(callback);
+        }
     }
 
     public static void addDeviceUnlockListener(DeviceUnlockListener listener) {
-        instance.mDeviceUnlockListeners.add(listener);
+        if (instance == null || listener == null) return;
+        synchronized (instance.mDeviceUnlockListeners) {
+            if (!instance.mDeviceUnlockListeners.contains(listener)) {
+                instance.mDeviceUnlockListeners.add(listener);
+            }
+        }
     }
 
     public static void removeDeviceUnlockListener(DeviceUnlockListener listener) {
-        instance.mDeviceUnlockListeners.remove(listener);
+        if (instance == null || listener == null) return;
+        synchronized (instance.mDeviceUnlockListeners) {
+            instance.mDeviceUnlockListeners.remove(listener);
+        }
     }
 
     public static Object getNotificationListenerExternal() {
-        return instance.mNotificationListener;
+        return instance != null ? instance.mNotificationListener : null;
     }
 
     private void onNotificationPosted(StatusBarNotification notification, NotificationListenerService.RankingMap rankingMap) {
-        for (NotificationCallback callback : mNotificationCallbacks) {
-            callback.onNotificationPosted(notification, rankingMap);
+        NotificationCallback[] snapshot;
+        synchronized (mNotificationCallbacks) {
+            snapshot = mNotificationCallbacks.toArray(new NotificationCallback[0]);
+        }
+        for (NotificationCallback callback : snapshot) {
+            try {
+                callback.onNotificationPosted(notification, rankingMap);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     private void onNotificationRemoved(StatusBarNotification notification, NotificationListenerService.RankingMap rankingMap, int reason) {
-        for (NotificationCallback callback : mNotificationCallbacks) {
-            callback.onNotificationRemoved(notification, rankingMap, reason);
+        NotificationCallback[] snapshot;
+        synchronized (mNotificationCallbacks) {
+            snapshot = mNotificationCallbacks.toArray(new NotificationCallback[0]);
+        }
+        for (NotificationCallback callback : snapshot) {
+            try {
+                callback.onNotificationRemoved(notification, rankingMap, reason);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     private void onNotificationRemoved(StatusBarNotification notification, NotificationListenerService.RankingMap rankingMap) {
-        for (NotificationCallback callback : mNotificationCallbacks) {
-            callback.onNotificationRemoved(notification, rankingMap);
+        NotificationCallback[] snapshot;
+        synchronized (mNotificationCallbacks) {
+            snapshot = mNotificationCallbacks.toArray(new NotificationCallback[0]);
+        }
+        for (NotificationCallback callback : snapshot) {
+            try {
+                callback.onNotificationRemoved(notification, rankingMap);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     private void onNotificationRankingUpdate(NotificationListenerService.RankingMap rankingMap) {
-        for (NotificationCallback callback : mNotificationCallbacks) {
-            callback.onNotificationRankingUpdate(rankingMap);
+        NotificationCallback[] snapshot;
+        synchronized (mNotificationCallbacks) {
+            snapshot = mNotificationCallbacks.toArray(new NotificationCallback[0]);
+        }
+        for (NotificationCallback callback : snapshot) {
+            try {
+                callback.onNotificationRankingUpdate(rankingMap);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     private void onDeviceUnlock(boolean unlocked) {
-        for (DeviceUnlockListener listener : mDeviceUnlockListeners) {
-            listener.onDeviceUnlock(unlocked);
+        DeviceUnlockListener[] snapshot;
+        synchronized (mDeviceUnlockListeners) {
+            snapshot = mDeviceUnlockListeners.toArray(new DeviceUnlockListener[0]);
+        }
+        for (DeviceUnlockListener listener : snapshot) {
+            try {
+                listener.onDeviceUnlock(unlocked);
+            } catch (Throwable ignored) {
+            }
         }
     }
 

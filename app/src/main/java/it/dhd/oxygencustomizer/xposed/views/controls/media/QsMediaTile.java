@@ -98,6 +98,9 @@ public class QsMediaTile extends LinearLayout implements QsMediaTileI {
     private int mColorOnAlbum = Color.WHITE;
 
     private boolean mBound = false;
+    private boolean mObserversRegistered = false;
+
+    private final ThemeEnabler.OnThemeChangedListener mThemeListener = this::setupColors;
 
     public QsMediaTile(Context context) {
         super(context);
@@ -123,11 +126,32 @@ public class QsMediaTile extends LinearLayout implements QsMediaTileI {
         mNextIconDrawable = WidgetUtils.getDrawable(mContext, NEXT_ICON, SYSTEM_UI);
 
         inflateView();
+    }
 
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        registerObservers();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        unregisterObservers();
+    }
+
+    private void registerObservers() {
+        if (mObserversRegistered) return;
+        mObserversRegistered = true;
         MediaPlayerObserver.registerMediaData(mMediaDataObserver);
+        ThemeEnabler.registerThemeChangedListener(mThemeListener);
+    }
 
-        ThemeEnabler.registerThemeChangedListener(this::setupColors);
-
+    private void unregisterObservers() {
+        if (!mObserversRegistered) return;
+        mObserversRegistered = false;
+        MediaPlayerObserver.unRegisterregisterMediaData(mMediaDataObserver);
+        ThemeEnabler.unRegisterThemeChangedListener(mThemeListener);
     }
 
     private final MediaPlayerObserver.OnBindMediaData mMediaDataObserver = new MediaPlayerObserver.OnBindMediaData() {

@@ -9,6 +9,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 import it.dhd.oxygencustomizer.xposed.XPLauncher;
@@ -22,6 +23,7 @@ public class ThemeEnabler extends XposedMods {
     private static ThemeEnabler instance = null;
     private final ArrayList<OnThemeChangedListener> mThemeChangedListeners = new ArrayList<>();
     private int themeNum = -1;
+    private String mLastAppliedTheme = null;
 
     public ThemeEnabler(Context context) {
         super(context);
@@ -29,25 +31,38 @@ public class ThemeEnabler extends XposedMods {
     }
 
     public static void registerThemeChangedListener(ThemeEnabler.OnThemeChangedListener listener) {
-        instance.mThemeChangedListeners.add(listener);
+        if (instance == null || listener == null) return;
+        synchronized (instance.mThemeChangedListeners) {
+            if (!instance.mThemeChangedListeners.contains(listener)) {
+                instance.mThemeChangedListeners.add(listener);
+            }
+        }
     }
 
     /**
      * @noinspection unused
      */
     public static void unRegisterThemeChangedListener(OnThemeChangedListener listener) {
-        instance.mThemeChangedListeners.remove(listener);
+        if (instance == null || listener == null) return;
+        synchronized (instance.mThemeChangedListeners) {
+            instance.mThemeChangedListeners.remove(listener);
+        }
     }
 
     @Override
     public void updatePrefs(String... Key) {
         if (Xprefs == null) return;
+        int newThemeNum = -1;
         for (int i = 0; i < Xprefs.getInt("UiStylesThemes", 0); i++) {
             if (Xprefs.getBoolean("OxygenCustomizerComponentTH" + (i + 1) + ".overlay", false)) {
-                themeNum = (i + 1);
+                newThemeNum = (i + 1);
             } else {
-                themeNum = -1;
+                newThemeNum = -1;
             }
+        }
+        if (newThemeNum != themeNum) {
+            themeNum = newThemeNum;
+            mLastAppliedTheme = null;
         }
     }
 
@@ -83,11 +98,19 @@ public class ThemeEnabler extends XposedMods {
 
     private void enableTheme() {
         if (themeNum == -1) return;
-        XPLauncher.enqueueProxyCommand(proxy -> proxy.applyTheme("OxygenCustomizerComponentTH" + themeNum + ".overlay"));
+        String overlay = "OxygenCustomizerComponentTH" + themeNum + ".overlay";
+        if (XPLauncher.isRootProxyConnected() && overlay.equals(mLastAppliedTheme)) return;
+        mLastAppliedTheme = overlay;
+        XPLauncher.enqueueProxyCommand(proxy -> proxy.applyTheme(overlay));
     }
 
     private void notifyThemeChanged() {
-        for (ThemeEnabler.OnThemeChangedListener listener : mThemeChangedListeners) {
+        List<OnThemeChangedListener> snapshot;
+        synchronized (mThemeChangedListeners) {
+            if (mThemeChangedListeners.isEmpty()) return;
+            snapshot = new ArrayList<>(mThemeChangedListeners);
+        }
+        for (ThemeEnabler.OnThemeChangedListener listener : snapshot) {
             try {
                 listener.onThemeChanged();
             } catch (Throwable ignored) {

@@ -12,6 +12,7 @@ android {
 
     namespace = "it.dhd.oxygencustomizer"
     compileSdk = 37
+    buildToolsVersion = "36.1.0"
 
     defaultConfig {
         applicationId = "it.dhd.oxygencustomizer"

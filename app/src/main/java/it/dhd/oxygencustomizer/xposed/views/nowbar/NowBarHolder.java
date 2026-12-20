@@ -135,6 +135,9 @@ public class NowBarHolder extends LinearLayout {
         }
     };
 
+    private boolean mReceiverRegistered = false;
+    private final AudioDataProvider.AudioInfoCallbacks mAudioInfoCallback = this::showMusicNowBarIfNeeded;
+
     public NowBarHolder(Context context, NowBarMusic.MusicExpansionListener listener) {
         super(context);
         instance = this;
@@ -260,12 +263,15 @@ public class NowBarHolder extends LinearLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(Intent.ACTION_BATTERY_CHANGED);
-        filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
-        mContext.registerReceiver(batteryReceiver, filter, Context.RECEIVER_EXPORTED);
+        if (!mReceiverRegistered) {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_BATTERY_CHANGED);
+            filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
+            mContext.registerReceiver(batteryReceiver, filter, Context.RECEIVER_EXPORTED);
+            mReceiverRegistered = true;
+        }
         mController.setNowBarHolder(this);
-        AudioDataProvider.registerInfoCallback(this::showMusicNowBarIfNeeded);
+        AudioDataProvider.registerInfoCallback(mAudioInfoCallback);
         GradientDrawable background = new GradientDrawable();
         background.setColor(Color.parseColor("#6F161616"));
         if (Build.VERSION.SDK_INT >= 35) {
@@ -288,7 +294,14 @@ public class NowBarHolder extends LinearLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        mContext.unregisterReceiver(batteryReceiver);
+        if (mReceiverRegistered) {
+            try {
+                mContext.unregisterReceiver(batteryReceiver);
+            } catch (Throwable ignored) {
+            }
+            mReceiverRegistered = false;
+        }
+        AudioDataProvider.unregisterInfoCallback(mAudioInfoCallback);
     }
 
     private static class PageTransitionTransformer implements ViewPager.PageTransformer {
